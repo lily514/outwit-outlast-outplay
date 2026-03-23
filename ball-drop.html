@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SIMMOTION — Survivor Challenge</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Playfair+Display:wght@400;700;900&display=swap');
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  /* Fiji palette — sand, ocean, sun, driftwood */
+  --bg: #d4c5a9;            /* warm dry sand */
+  --surface: #c8b89a;       /* wet sand, slightly darker */
+  --border: #a8956e;        /* driftwood brown */
+  --accent: #3a2a14;        /* dark driftwood text */
+  --gold: #b5530a;          /* burnt sienna / torch flame */
+  --danger: #c0392b;        /* tribal red */
+  --safe: #1a6b4a;          /* deep jungle green */
+  --tube: #1e6b8c;          /* deep ocean blue */
+  --muted: #8a7558;         /* faded sand shadow */
+  --text: #3a2a14;          /* dark wood text */
+  --left-col: #1e6b8c;      /* ocean blue */
+  --right-col: #b5530a;     /* burnt sienna */
+}
+body {
+  background: var(--bg); color: var(--text);
+  font-family: 'DM Mono', monospace;
+  min-height: 100vh; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  overflow: hidden; user-select: none;
+  /* Sandy horizon gradient */
+  background: linear-gradient(175deg, #e8dcc4 0%, #d4c5a9 40%, #c8b08a 100%);
+}
+body::before {
+  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 999;
+  /* Sand grain texture */
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 300 300' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.08'/%3E%3C/svg%3E");
+}
+#app {
+  display: flex; flex-direction: column; align-items: center;
+  gap: 10px; padding: 10px 14px; width: 100%; max-width: 440px;
+}
+#header { display: flex; justify-content: space-between; align-items: baseline; width: 100%; }
+#title { font-family: 'Playfair Display', serif; font-weight: 900; font-size: 1.7rem; letter-spacing: -0.01em; color: var(--accent); }
+#title span { color: var(--gold); }
+#stats { display: flex; gap: 16px; font-size: 0.62rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+#stats .sv { color: var(--accent); font-weight: 500; }
+
+#canvas-wrap {
+  position: relative; border: 2px solid var(--border);
+  background: var(--surface); overflow: hidden; border-radius: 3px;
+  box-shadow: 0 8px 32px rgba(80,50,10,0.35), 0 2px 8px rgba(80,50,10,0.2);
+  cursor: pointer;
+}
+canvas { display: block; }
+
+/* Release hint bar */
+#release-hint {
+  width: 100%; text-align: center;
+  font-size: 0.6rem; letter-spacing: 0.15em; text-transform: uppercase;
+  color: var(--muted); transition: color 0.2s, opacity 0.2s;
+  opacity: 0.55; min-height: 1.2em;
+}
+#release-hint.ready { color: var(--safe); opacity: 1; animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+/* Exit indicators */
+#exits { display: flex; justify-content: space-between; width: 100%; padding: 0 4px; }
+.exit-ind { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 0.6rem; letter-spacing: 0.1em; text-transform: uppercase; }
+.exit-dot { width: 10px; height: 10px; border-radius: 50%; transition: all 0.2s; }
+.exit-dot.left  { background: var(--left-col);  box-shadow: 0 0 7px var(--left-col); }
+.exit-dot.right { background: var(--right-col); box-shadow: 0 0 7px var(--right-col); }
+.exit-dot.dim   { background: var(--muted); box-shadow: none; opacity: 0.4; }
+.exit-label { color: var(--muted); }
+.exit-label.active { color: var(--accent); font-weight: 500; }
+
+#hud { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+.hud-block { display: flex; flex-direction: column; gap: 3px; }
+.hud-lbl { font-size: 0.56rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+#lives-row { display: flex; gap: 5px; }
+.life-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--safe); box-shadow: 0 0 5px var(--safe); transition: all 0.3s; }
+.life-dot.lost { background: var(--muted); box-shadow: none; opacity: 0.35; }
+#balls-in-play { font-size: 0.78rem; color: var(--gold); letter-spacing: 0.05em; }
+#next-ball { font-size: 0.58rem; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
+#next-ball span { color: var(--gold); }
+
+#timer-wrap { width: 100%; height: 3px; background: rgba(168,149,110,0.4); border-radius: 2px; overflow: hidden; }
+#timer-bar  { height: 100%; background: var(--gold); border-radius: 2px; transition: width 0.9s linear; }
+
+/* Overlay */
+#overlay {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  background: rgba(200,176,138,0.96); z-index: 10; gap: 13px; backdrop-filter: blur(2px);
+}
+#overlay.hidden { display: none; }
+#ov-title { font-family: 'Playfair Display', serif; font-size: 2.6rem; font-weight: 900; color: var(--accent); letter-spacing: -0.02em; line-height: 1; }
+#ov-sub { font-size: 0.64rem; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; text-align: center; line-height: 2.1; max-width: 280px; }
+#ov-sub strong { color: var(--gold); font-weight: 500; }
+#ov-best { font-size: 0.7rem; color: var(--gold); letter-spacing: 0.06em; min-height: 1em; }
+#ov-btn {
+  background: transparent; border: 1.5px solid var(--accent); color: var(--accent);
+  font-family: 'DM Mono', monospace; font-size: 0.68rem; letter-spacing: 0.2em;
+  text-transform: uppercase; padding: 10px 28px; cursor: pointer; transition: all 0.2s;
+  border-radius: 2px; margin-top: 6px;
+}
+#ov-btn:hover { background: var(--accent); color: var(--bg); }
+
+@keyframes catchFlash { 0% { box-shadow: 0 8px 32px rgba(80,50,10,0.35), 0 0 0 3px var(--safe); } 100% { box-shadow: 0 8px 32px rgba(80,50,10,0.35); } }
+@keyframes missFlash  { 0%,35% { box-shadow: 0 8px 32px rgba(80,50,10,0.35), inset 0 0 40px rgba(192,57,43,0.3); } 100% { box-shadow: 0 8px 32px rgba(80,50,10,0.35); } }
+.flash-catch { animation: catchFlash 0.4s ease-out; }
+.flash-miss  { animation: missFlash  0.55s ease-out; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="header">
+    <div id="title">SIM<span>M</span>OTION</div>
+    <div id="stats">
+      <div>caught <span class="sv" id="score-disp">0</span></div>
+      <div>best <span class="sv" id="best-disp">0</span></div>
+    </div>
+  </div>
+
+  <div id="canvas-wrap">
+    <canvas id="gc"></canvas>
+    <div id="overlay">
+      <div id="ov-title">SIMMOTION</div>
+      <div id="ov-sub">
+        Ball spirals down. Exits <strong>left</strong> or <strong>right</strong>.<br>
+        Turnstile alternates every ball.<br>
+        <strong>Catch it</strong> — ball stays in your catcher.<br>
+        <strong>Click / tap</strong> to drop it back into the chute.<br>
+        Don't miss. Don't wait too long.
+      </div>
+      <div id="ov-best"></div>
+      <button id="ov-btn" onclick="startGame()">Survivors Ready</button>
+    </div>
+  </div>
+
+  <div id="release-hint">click or tap to release a ball</div>
+
+  <!-- Next-exit indicators -->
+  <div id="exits">
+    <div class="exit-ind">
+      <div class="exit-dot left dim" id="dot-left"></div>
+      <div class="exit-label" id="lbl-left">Left</div>
+    </div>
+    <div class="hud-block" style="align-items:center">
+      <div class="hud-lbl">Next exit</div>
+    </div>
+    <div class="exit-ind">
+      <div class="exit-dot right dim" id="dot-right"></div>
+      <div class="exit-label" id="lbl-right">Right</div>
+    </div>
+  </div>
+
+  <div id="hud">
+    <div class="hud-block">
+      <div class="hud-lbl">Lives</div>
+      <div id="lives-row">
+        <div class="life-dot" id="ld-0"></div>
+      </div>
+    </div>
+    <div class="hud-block" style="align-items:center">
+      <div class="hud-lbl">Balls in play</div>
+      <div id="balls-in-play">1</div>
+    </div>
+    <div class="hud-block" style="align-items:flex-end">
+      <div class="hud-lbl">Next ball</div>
+      <div id="next-ball">in <span id="ball-cd">60</span>s</div>
+    </div>
+  </div>
+
+  <div id="timer-wrap"><div id="timer-bar" style="width:100%"></div></div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// CONSTANTS
+// ═══════════════════════════════════════════════════════
+const W = 400, H = 540;
+const BALL_R = 10;
+const CATCHER_W = 82, CATCHER_H = 14;
+const CATCHER_Y_OFFSET = 24;   // how far below EXIT_Y the catcher sits
+const MAX_LIVES = 1;
+const MAX_BALLS = 7;
+const BALL_INTERVAL = 30;
+const CHUTE_X = W / 2;
+const CHUTE_Y = 28;
+const EXIT_L_X = 55;
+const EXIT_R_X = W - 55;
+const EXIT_Y = H - 68;
+const CATCHER_CY = EXIT_Y + CATCHER_Y_OFFSET;  // catcher bar y
+const TRACK_COLOR = 'rgba(90,62,28,0.55)';
+const TRACK_GLOW  = 'rgba(90,62,28,0.12)';
+
+// ═══════════════════════════════════════════════════════
+// PATH BUILDER
+// ═══════════════════════════════════════════════════════
+function buildSpiralPath(exitLeft) {
+  const cx = W / 2, cy = 195;
+  const pts = [];
+  pts.push({ x: CHUTE_X, y: CHUTE_Y });
+  pts.push({ x: CHUTE_X, y: 60 });
+
+  const loops = 3, startR = 138, endR = 36, steps = 130;
+  const totalAngle = loops * Math.PI * 2;
+  const startAngle = -Math.PI / 2;
+  for (let i = 0; i <= steps; i++) {
+    const frac = i / steps;
+    const angle = startAngle + totalAngle * frac;
+    const r = startR - (startR - endR) * frac;
+    pts.push({ x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r });
+  }
+  pts.push({ x: cx, y: cy + 5 }); // turnstile centre
+
+  const exitX = exitLeft ? EXIT_L_X : EXIT_R_X;
+  pts.push({ x: cx + (exitX - cx) * 0.45, y: cy + (EXIT_Y - cy) * 0.55 });
+  pts.push({ x: exitX, y: EXIT_Y });
+
+  return pts;
+}
+
+// Build reverse path: EXIT → up to chute (for launch animation)
+function buildLaunchPath(fromX) {
+  // Ball rises from catcher up to chute entry
+  const pts = [];
+  pts.push({ x: fromX, y: CATCHER_CY });
+  pts.push({ x: fromX + (CHUTE_X - fromX) * 0.4, y: CATCHER_CY - (CATCHER_CY - CHUTE_Y) * 0.5 });
+  pts.push({ x: CHUTE_X, y: CHUTE_Y });
+  return pts;
+}
+
+function buildPathMeta(pts) {
+  const dists = [0];
+  for (let i = 1; i < pts.length; i++)
+    dists.push(dists[i-1] + Math.hypot(pts[i].x - pts[i-1].x, pts[i].y - pts[i-1].y));
+  return { pts, dists, total: dists[dists.length - 1] };
+}
+
+function samplePath(meta, dist) {
+  const { pts, dists, total } = meta;
+  const d = Math.min(Math.max(dist, 0), total);
+  for (let i = 1; i < dists.length; i++) {
+    if (dists[i] >= d) {
+      const seg = dists[i] - dists[i-1];
+      const t = seg === 0 ? 0 : (d - dists[i-1]) / seg;
+      return {
+        x: pts[i-1].x + (pts[i].x - pts[i-1].x) * t,
+        y: pts[i-1].y + (pts[i].y - pts[i-1].y) * t,
+        done: d >= total
+      };
+    }
+  }
+  const last = pts[pts.length - 1];
+  return { x: last.x, y: last.y, done: true };
+}
+
+let pathLeft, pathRight;
+function rebuildPaths() {
+  pathLeft  = buildPathMeta(buildSpiralPath(true));
+  pathRight = buildPathMeta(buildSpiralPath(false));
+}
+rebuildPaths();
+
+// ═══════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════
+let running = false, animId, lastTS = 0;
+let score = 0, best = 0, lives = MAX_LIVES;
+let ballsInPlay = 1;
+let countdown = BALL_INTERVAL;
+let countdownInterval = null;
+let catcherX = W / 2, mouseX = W / 2;
+let balls = [], particles = [];
+let heldBalls = [];       // balls sitting in catcher waiting to be released
+let turnstileCount = 0;   // determines L/R exit for next ball
+
+// ═══════════════════════════════════════════════════════
+// CANVAS + INPUT
+// ═══════════════════════════════════════════════════════
+const canvas = document.getElementById('gc');
+const ctx = canvas.getContext('2d');
+canvas.width = W; canvas.height = H;
+
+canvas.addEventListener('mousemove', e => {
+  const r = canvas.getBoundingClientRect();
+  mouseX = (e.clientX - r.left) * (W / r.width);
+});
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  mouseX = (e.touches[0].clientX - r.left) * (W / r.width);
+}, { passive: false });
+
+// CLICK / TAP → release one held ball
+canvas.addEventListener('pointerdown', e => {
+  if (!running) return;
+  e.preventDefault();
+  releaseOneBall();
+});
+
+// ═══════════════════════════════════════════════════════
+// BALL COLORS
+// ═══════════════════════════════════════════════════════
+// Vivid island palette — all readable on warm sand
+const BALL_COLS = ['#c0392b','#1e6b8c','#b5530a','#1a6b4a','#7b3fa0','#5a6e00','#8c3a1e'];
+let ballColorIdx = 0;
+
+// ═══════════════════════════════════════════════════════
+// SPAWN — drop a new ball from the top chute
+// ═══════════════════════════════════════════════════════
+function spawnBall() {
+  if (!running) return;
+  const goLeft = (turnstileCount % 2 === 0);
+  turnstileCount++;
+  const path = goLeft ? pathLeft : pathRight;
+  const speed = 520 + (ballsInPlay - 1) * 40;
+
+  balls.push({
+    path, dist: 0, speed,
+    x: CHUTE_X, y: CHUTE_Y,
+    goLeft,
+    color: BALL_COLS[ballColorIdx % BALL_COLS.length],
+    colorIdx: ballColorIdx,
+    trail: [],
+    state: 'falling',   // falling | caught | launching | missed
+    alpha: 1,
+    // launch state
+    launchMeta: null, launchDist: 0, launchSpeed: 600,
+  });
+  ballColorIdx++;
+  updateNextExitUI();
+}
+
+// ═══════════════════════════════════════════════════════
+// HOLD — ball lands in catcher and waits
+// ═══════════════════════════════════════════════════════
+function holdBall(b) {
+  b.state = 'held';
+  b.trail = [];
+  heldBalls.push(b);
+  score++;
+  document.getElementById('score-disp').textContent = score;
+  if (score > best) { best = score; document.getElementById('best-disp').textContent = best; }
+  flashCanvas('catch');
+  spawnParticles(b.x, b.y, b.color, 'catch');
+  updateHint();
+}
+
+// ═══════════════════════════════════════════════════════
+// RELEASE — player taps, sends oldest held ball up
+// ═══════════════════════════════════════════════════════
+function releaseOneBall() {
+  if (heldBalls.length === 0) return;
+  const b = heldBalls.shift();  // FIFO — oldest first
+  b.state = 'launching';
+  // Build launch arc from where catcher is right now to chute entry
+  b.launchMeta = buildPathMeta(buildLaunchPath(catcherX));
+  b.launchDist = 0;
+  updateHint();
+}
+
+function updateHint() {
+  const hint = document.getElementById('release-hint');
+  if (heldBalls.length > 0) {
+    hint.textContent = `click · tap to release  (${heldBalls.length} held)`;
+    hint.classList.add('ready');
+  } else {
+    hint.textContent = 'click or tap to release a ball';
+    hint.classList.remove('ready');
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// UPDATE BALLS
+// ═══════════════════════════════════════════════════════
+function updateBall(b, dt) {
+
+  // ── Falling down the spiral ──
+  if (b.state === 'falling') {
+    b.trail.push({ x: b.x, y: b.y });
+    if (b.trail.length > 14) b.trail.shift();
+
+    b.dist += b.speed * dt * (1/60);
+    const pos = samplePath(b.path, b.dist);
+    b.x = pos.x; b.y = pos.y;
+
+    if (pos.done) checkCatcher(b);
+    return;
+  }
+
+  // ── Held in catcher — just sit there, drawn separately ──
+  if (b.state === 'held') return;
+
+  // ── Launching back up to chute ──
+  if (b.state === 'launching') {
+    b.trail.push({ x: b.x, y: b.y });
+    if (b.trail.length > 10) b.trail.shift();
+
+    b.launchDist += b.launchSpeed * dt * (1/60);
+    const pos = samplePath(b.launchMeta, b.launchDist);
+    b.x = pos.x; b.y = pos.y;
+
+    if (pos.done) {
+      // Ball is back at chute — re-enter the spiral
+      b.state = 'falling';
+      const goLeft = (turnstileCount % 2 === 0);
+      turnstileCount++;
+      b.path = goLeft ? pathLeft : pathRight;
+      b.goLeft = goLeft;
+      b.dist = 0;
+      b.trail = [];
+      updateNextExitUI();
+      spawnParticles(CHUTE_X, CHUTE_Y + 10, b.color, 'launch');
+    }
+    return;
+  }
+
+  // ── Missed — fade out ──
+  if (b.state === 'missed') {
+    b.alpha -= 0.04 * dt;
+  }
+}
+
+function checkCatcher(b) {
+  const cx1 = catcherX - CATCHER_W / 2;
+  const cx2 = catcherX + CATCHER_W / 2;
+  if (b.x >= cx1 && b.x <= cx2) {
+    holdBall(b);
+  } else {
+    b.state = 'missed';
+    spawnParticles(b.x, b.y, '#c0392b', 'miss');
+    flashCanvas('miss');
+    loseLife();
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// PARTICLES
+// ═══════════════════════════════════════════════════════
+function spawnParticles(x, y, color, type) {
+  const n = type === 'catch' ? 16 : type === 'launch' ? 8 : 10;
+  for (let i = 0; i < n; i++) {
+    const a = (Math.PI * 2 * i / n) + Math.random() * 0.5;
+    const spd = type === 'catch' ? 2 + Math.random() * 3.5
+              : type === 'launch' ? 1 + Math.random() * 2
+              : 1 + Math.random() * 2.5;
+    const vy0 = type === 'catch' ? -2 : type === 'launch' ? -1.5 : -0.5;
+    particles.push({ x, y, vx: Math.cos(a)*spd, vy: Math.sin(a)*spd + vy0, alpha: 1, r: 1.8 + Math.random() * 2.2, color });
+  }
+}
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.vy += 0.1 * dt; p.alpha -= 0.03 * dt;
+    if (p.alpha <= 0) particles.splice(i, 1);
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// RENDER
+// ═══════════════════════════════════════════════════════
+function render() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Wet sand surface — slightly darker than dry sand outside
+  const sandGrad = ctx.createLinearGradient(0, 0, 0, H);
+  sandGrad.addColorStop(0,   '#cfc0a0');
+  sandGrad.addColorStop(0.5, '#c8b89a');
+  sandGrad.addColorStop(1,   '#bca882');
+  ctx.fillStyle = sandGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Sand ripple grid
+  ctx.strokeStyle = 'rgba(168,149,110,0.35)';
+  ctx.lineWidth = 0.5;
+  for (let x = 0; x <= W; x += 40) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+  for (let y = 0; y <= H; y += 40) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+
+  drawSpiralTracks();
+  drawChute();
+  drawExitZones();
+  drawTurnstile();
+
+  // Particles
+  for (const p of particles) {
+    ctx.globalAlpha = p.alpha;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+    ctx.fillStyle = p.color; ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Active balls (not held)
+  for (const b of balls) {
+    if (b.state === 'held' || b.state === 'missed' && b.alpha <= 0) continue;
+    drawBall(b);
+  }
+
+  // Catcher (drawn before held balls so they appear ON TOP)
+  drawCatcher();
+
+  // Held balls sitting in the catcher
+  drawHeldBalls();
+}
+
+function drawSpiralTracks() {
+  for (const meta of [pathLeft, pathRight]) {
+    const pts = meta.pts;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.strokeStyle = TRACK_GLOW; ctx.lineWidth = 22; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.strokeStyle = TRACK_COLOR; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+}
+
+function drawChute() {
+  const cw = 20, ch = 40;
+  const g = ctx.createLinearGradient(CHUTE_X - cw/2, 0, CHUTE_X + cw/2, 0);
+  g.addColorStop(0,   'rgba(30,107,140,0)');
+  g.addColorStop(0.5, 'rgba(30,107,140,0.22)');
+  g.addColorStop(1,   'rgba(30,107,140,0)');
+  ctx.fillStyle = g; ctx.fillRect(CHUTE_X - cw/2, 0, cw, ch + 12);
+  ctx.strokeStyle = 'rgba(30,107,140,0.65)'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(CHUTE_X - cw/2, 0, cw, ch);
+
+  ctx.fillStyle = 'rgba(30,107,140,0.7)';
+  ctx.font = '500 8px DM Mono,monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('CHUTE', CHUTE_X, ch + 22);
+  ctx.textAlign = 'left';
+}
+
+function drawTurnstile() {
+  const cx = W/2, cy = 195, r = 15;
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2);
+  ctx.fillStyle = 'rgba(58,42,20,0.92)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(90,62,28,0.8)'; ctx.lineWidth = 1.5; ctx.stroke();
+
+  const angle = (turnstileCount % 4) * (Math.PI / 2);
+  for (let i = 0; i < 2; i++) {
+    const a = angle + i * Math.PI;
+    ctx.beginPath(); ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(a)*r*0.88, cy + Math.sin(a)*r*0.88);
+    ctx.strokeStyle = 'rgba(200,176,138,0.9)'; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(90,62,28,0.6)';
+  ctx.font = '7px DM Mono,monospace'; ctx.textAlign = 'center';
+  ctx.fillText('GATE', cx, cy + r + 12);
+  ctx.textAlign = 'left';
+}
+
+function drawExitZones() {
+  ctx.beginPath(); ctx.arc(EXIT_L_X, EXIT_Y, 14, 0, Math.PI*2);
+  ctx.fillStyle = 'rgba(30,107,140,0.12)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(30,107,140,0.55)'; ctx.lineWidth = 1.5; ctx.stroke();
+
+  ctx.beginPath(); ctx.arc(EXIT_R_X, EXIT_Y, 14, 0, Math.PI*2);
+  ctx.fillStyle = 'rgba(181,83,10,0.12)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(181,83,10,0.55)'; ctx.lineWidth = 1.5; ctx.stroke();
+
+  ctx.font = 'bold 9px DM Mono,monospace'; ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(30,107,140,0.75)'; ctx.fillText('L', EXIT_L_X, EXIT_Y + 4);
+  ctx.fillStyle = 'rgba(181,83,10,0.75)'; ctx.fillText('R', EXIT_R_X, EXIT_Y + 4);
+  ctx.textAlign = 'left';
+}
+
+function drawBall(b) {
+  ctx.globalAlpha = b.alpha ?? 1;
+
+  // Trail
+  for (let i = 0; i < b.trail.length; i++) {
+    ctx.globalAlpha = (i / b.trail.length) * 0.28 * (b.alpha ?? 1);
+    ctx.beginPath(); ctx.arc(b.trail[i].x, b.trail[i].y, BALL_R * 0.5, 0, Math.PI*2);
+    ctx.fillStyle = b.color; ctx.fill();
+  }
+  ctx.globalAlpha = b.alpha ?? 1;
+
+  // Glow
+  const grd = ctx.createRadialGradient(b.x, b.y, BALL_R*0.2, b.x, b.y, BALL_R*2.4);
+  grd.addColorStop(0, b.color + 'bb'); grd.addColorStop(1, b.color + '00');
+  ctx.beginPath(); ctx.arc(b.x, b.y, BALL_R*2.4, 0, Math.PI*2);
+  ctx.fillStyle = grd; ctx.fill();
+
+  ctx.beginPath(); ctx.arc(b.x, b.y, BALL_R, 0, Math.PI*2);
+  ctx.fillStyle = b.color; ctx.fill();
+  // Rim highlight for depth on light bg
+  ctx.beginPath(); ctx.arc(b.x, b.y, BALL_R, 0, Math.PI*2);
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.beginPath(); ctx.arc(b.x - 3, b.y - 3, BALL_R*0.34, 0, Math.PI*2);
+  ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function drawCatcher() {
+  const cy = CATCHER_CY;
+  const cx1 = catcherX - CATCHER_W/2;
+  const hasHeld = heldBalls.length > 0;
+
+  // Shadow pressed into sand
+  ctx.beginPath(); ctx.roundRect(cx1+2, cy+5, CATCHER_W, CATCHER_H, 4);
+  ctx.fillStyle = 'rgba(90,62,28,0.3)'; ctx.fill();
+
+  // Body — bleached driftwood or jungle-green when holding
+  const c1 = hasHeld ? 'rgba(26,107,74,' : 'rgba(80,55,22,';
+  const c2 = hasHeld ? 'rgba(34,139,90,' : 'rgba(110,78,34,';
+  const g = ctx.createLinearGradient(cx1, cy, cx1+CATCHER_W, cy);
+  g.addColorStop(0,    c1 + '0.15)');
+  g.addColorStop(0.35, c2 + '1)');
+  g.addColorStop(0.65, c2 + '1)');
+  g.addColorStop(1,    c1 + '0.15)');
+  ctx.beginPath(); ctx.roundRect(cx1, cy, CATCHER_W, CATCHER_H, 4);
+  ctx.fillStyle = g; ctx.fill();
+
+  // Rim glow
+  ctx.shadowColor = hasHeld ? 'rgba(26,107,74,0.5)' : 'rgba(90,62,28,0.4)';
+  ctx.shadowBlur = hasHeld ? 18 : 10;
+  ctx.beginPath(); ctx.roundRect(cx1, cy, CATCHER_W, CATCHER_H, 4);
+  ctx.strokeStyle = hasHeld ? 'rgba(61,180,110,0.9)' : 'rgba(140,100,50,0.7)';
+  ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Chute inlet slot (center top of catcher)
+  ctx.beginPath(); ctx.arc(catcherX, cy, 6, Math.PI, 0);
+  ctx.fillStyle = 'rgba(30,107,140,0.6)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(30,107,140,0.9)'; ctx.lineWidth = 1; ctx.stroke();
+
+  // Count badge
+  if (hasHeld) {
+    ctx.beginPath(); ctx.arc(catcherX + CATCHER_W/2 - 8, cy - 8, 9, 0, Math.PI*2);
+    ctx.fillStyle = 'rgba(26,107,74,1)'; ctx.fill();
+    ctx.fillStyle = '#f0ead8'; ctx.font = 'bold 10px DM Mono,monospace';
+    ctx.textAlign = 'center'; ctx.fillText(heldBalls.length, catcherX + CATCHER_W/2 - 8, cy - 4);
+    ctx.textAlign = 'left';
+  }
+}
+
+function drawHeldBalls() {
+  // Stack held balls visually on catcher, side by side
+  const cy = CATCHER_CY - BALL_R - 2;
+  const spacing = Math.min(CATCHER_W / (heldBalls.length + 1), BALL_R * 2.5);
+  const startX = catcherX - spacing * (heldBalls.length - 1) / 2;
+
+  for (let i = 0; i < heldBalls.length; i++) {
+    const b = heldBalls[i];
+    const bx = startX + i * spacing;
+    const by = cy;
+
+    // Small bouncy animation
+    const t = (performance.now() / 400 + i * 0.6) % (Math.PI * 2);
+    const bobY = Math.sin(t) * 2;
+
+    // Glow
+    const grd = ctx.createRadialGradient(bx, by+bobY, BALL_R*0.2, bx, by+bobY, BALL_R*2);
+    grd.addColorStop(0, b.color + '99'); grd.addColorStop(1, b.color + '00');
+    ctx.beginPath(); ctx.arc(bx, by+bobY, BALL_R*2, 0, Math.PI*2);
+    ctx.fillStyle = grd; ctx.fill();
+
+    ctx.beginPath(); ctx.arc(bx, by+bobY, BALL_R, 0, Math.PI*2);
+    ctx.fillStyle = b.color; ctx.fill();
+    ctx.beginPath(); ctx.arc(bx - 2.5, by+bobY - 2.5, BALL_R*0.34, 0, Math.PI*2);
+    ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fill();
+
+    // "Release" arrow above first ball only
+    if (i === 0) {
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 300);
+      ctx.globalAlpha = 0.4 + pulse * 0.5;
+      ctx.fillStyle = '#1a6b4a';
+      ctx.font = 'bold 11px DM Mono,monospace'; ctx.textAlign = 'center';
+      ctx.fillText('▲', bx, by + bobY - BALL_R - 5);
+      ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// NEXT EXIT UI
+// ═══════════════════════════════════════════════════════
+function updateNextExitUI() {
+  const nextLeft = (turnstileCount % 2 === 0);
+  document.getElementById('dot-left').className  = 'exit-dot left'  + (nextLeft  ? '' : ' dim');
+  document.getElementById('dot-right').className = 'exit-dot right' + (!nextLeft ? '' : ' dim');
+  document.getElementById('lbl-left').className  = 'exit-label' + (nextLeft  ? ' active' : '');
+  document.getElementById('lbl-right').className = 'exit-label' + (!nextLeft ? ' active' : '');
+}
+
+// ═══════════════════════════════════════════════════════
+// LIVES
+// ═══════════════════════════════════════════════════════
+function loseLife() {
+  if (!running) return;
+  lives = Math.max(0, lives - 1);
+  updateLivesUI();
+  if (lives <= 0) {
+    running = false;
+    clearInterval(countdownInterval);
+    cancelAnimationFrame(animId);
+    setTimeout(showGameOver, 700);
+  }
+}
+function updateLivesUI() {
+  for (let i = 0; i < MAX_LIVES; i++)
+    document.getElementById(`ld-${i}`).classList.toggle('lost', i >= lives);
+}
+
+// ═══════════════════════════════════════════════════════
+// WAVE / COUNTDOWN
+// ═══════════════════════════════════════════════════════
+function startCountdown() {
+  countdown = BALL_INTERVAL;
+  updateCountdownUI();
+  clearInterval(countdownInterval);
+  countdownInterval = setInterval(() => {
+    if (!running) return;
+    countdown--;
+    updateCountdownUI();
+    if (countdown <= 0) { addBall(); countdown = BALL_INTERVAL; }
+  }, 1000);
+}
+
+function addBall() {
+  if (ballsInPlay >= MAX_BALLS) return;
+  ballsInPlay++;
+  document.getElementById('balls-in-play').textContent = ballsInPlay;
+  spawnBall();
+}
+
+function updateCountdownUI() {
+  document.getElementById('timer-bar').style.width = (countdown / BALL_INTERVAL * 100) + '%';
+  document.getElementById('ball-cd').textContent = countdown;
+  if (ballsInPlay >= MAX_BALLS)
+    document.getElementById('next-ball').textContent = 'max balls';
+}
+
+// ═══════════════════════════════════════════════════════
+// FLASH
+// ═══════════════════════════════════════════════════════
+function flashCanvas(type) {
+  const w = document.getElementById('canvas-wrap');
+  w.classList.remove('flash-catch','flash-miss');
+  void w.offsetWidth;
+  w.classList.add(type === 'catch' ? 'flash-catch' : 'flash-miss');
+}
+
+// ═══════════════════════════════════════════════════════
+// GAME LOOP
+// ═══════════════════════════════════════════════════════
+function gameLoop(ts) {
+  if (!running) return;
+  const dt = Math.min((ts - lastTS) / 16.67, 3);
+  lastTS = ts;
+
+  catcherX += (mouseX - catcherX) * 0.16 * dt;
+  catcherX = Math.max(CATCHER_W/2, Math.min(W - CATCHER_W/2, catcherX));
+
+  for (const b of balls) updateBall(b, dt);
+  updateParticles(dt);
+
+  // Cleanup
+  for (let i = balls.length - 1; i >= 0; i--) {
+    const b = balls[i];
+    if (b.state === 'missed' && b.alpha <= 0) balls.splice(i, 1);
+  }
+
+  render();
+  animId = requestAnimationFrame(gameLoop);
+}
+
+// ═══════════════════════════════════════════════════════
+// START / GAME OVER
+// ═══════════════════════════════════════════════════════
+function startGame() {
+  balls = []; particles = []; heldBalls = [];
+  score = 0; lives = MAX_LIVES;
+  ballsInPlay = 1; turnstileCount = 0; ballColorIdx = 0;
+  catcherX = W/2; mouseX = W/2;
+  document.getElementById('score-disp').textContent = 0;
+  document.getElementById('balls-in-play').textContent = 1;
+  document.getElementById('overlay').classList.add('hidden');
+  updateLivesUI();
+  updateNextExitUI();
+  updateHint();
+  running = true;
+  spawnBall();
+  startCountdown();
+  lastTS = performance.now();
+  animId = requestAnimationFrame(gameLoop);
+}
+window.startGame = startGame;
+
+function showGameOver() {
+  document.getElementById('overlay').classList.remove('hidden');
+  document.getElementById('ov-title').textContent = 'DROPPED';
+  document.getElementById('ov-sub').innerHTML =
+    `Juggled <strong>${ballsInPlay}</strong> ball${ballsInPlay>1?'s':''} &nbsp;·&nbsp; <strong>${score}</strong> catches`;
+  document.getElementById('ov-best').textContent =
+    score >= best && score > 0 ? '— new best —' : best > 0 ? `best: ${best}` : '';
+  document.getElementById('ov-btn').textContent = 'Try Again';
+}
+
+// Static preview render
+render();
+</script>
+</body>
+</html>
